@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Environment
+.env
+.env.local
+*.env
+
+# Data (do not commit drawings or outputs)
+data/raw/
+data/processed/
+data/outputs/
+data/tile_cache/
+tests/fixtures/*.jpg
+tests/fixtures/*.png
+tests/fixtures/*.pdf
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Testing
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Docker
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

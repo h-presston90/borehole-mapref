@@ -1,0 +1,30 @@
+[
+  {
+    "_comment": "Top-left building corner — replace lon/lat with values from Google Maps",
+    "image_x": 143,
+    "image_y": 222,
+    "lon": 0.0,
+    "lat": 0.0
+  },
+  {
+    "_comment": "Top-right building corner",
+    "image_x": 800,
+    "image_y": 222,
+    "lon": 0.0,
+    "lat": 0.0
+  },
+  {
+    "_comment": "Bottom-right building corner",
+    "image_x": 800,
+    "image_y": 660,
+    "lon": 0.0,
+    "lat": 0.0
+  },
+  {
+    "_comment": "Bottom-left building corner",
+    "image_x": 143,
+    "image_y": 660,
+    "lon": 0.0,
+    "lat": 0.0
+  }
+]

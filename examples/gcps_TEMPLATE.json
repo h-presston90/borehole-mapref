@@ -1,0 +1,13 @@
+[
+  {
+    "_comment": "Replace image_x,image_y with pixels from the drawing (use measure_bh_pixels.py or GIMP)",
+    "_comment2": "Replace lon,lat with coordinates from Google Maps right-click > What's here",
+    "image_x": 0,
+    "image_y": 0,
+    "lon": 0.0,
+    "lat": 0.0
+  },
+  {"image_x": 0, "image_y": 0, "lon": 0.0, "lat": 0.0},
+  {"image_x": 0, "image_y": 0, "lon": 0.0, "lat": 0.0},
+  {"image_x": 0, "image_y": 0, "lon": 0.0, "lat": 0.0}
+]

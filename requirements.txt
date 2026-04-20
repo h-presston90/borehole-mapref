@@ -1,0 +1,42 @@
+# Core image processing
+opencv-python>=4.8.0
+Pillow>=10.0.0
+numpy>=1.24.0
+scipy>=1.11.0
+
+# Geospatial
+pyproj>=3.6.0
+shapely>=2.0.0
+geopandas>=0.14.0
+rasterio>=1.3.0
+affine>=2.4.0
+
+# OCR
+pytesseract>=0.3.10
+easyocr>=1.7.0
+
+# API / HTTP
+httpx>=0.25.0
+requests>=2.31.0
+
+# Data validation & models
+pydantic>=2.4.0
+pydantic-settings>=2.0.0
+
+# PDF handling
+pymupdf>=1.23.0
+
+# Web framework (UI stage)
+fastapi>=0.104.0
+uvicorn>=0.24.0
+python-multipart>=0.0.6
+
+# Utilities
+python-dotenv>=1.0.0
+loguru>=0.7.0
+typer>=0.9.0
+rich>=13.0.0
+
+# Testing
+pytest>=7.4.0
+pytest-asyncio>=0.21.0

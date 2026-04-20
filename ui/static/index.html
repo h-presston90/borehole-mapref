@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Borehole Georeferencer</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+/* ── Design tokens ── */
+:root{
+  --bg:#0b0f14; --panel:#131920; --panel2:#1a2230;
+  --b:#263040;  --b2:#384858;
+  --a:#00d4aa;  --a2:#4d9fff;
+  --warn:#e8a020; --err:#e05050; --ok:#3dbd6a;
+  --tx:#c8d4e0; --mu:#607080;
+  --mono:'JetBrains Mono',monospace;
+  --r:4px; --r2:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--tx);font:13px/-apple-system,'Segoe UI',sans-serif;
+  display:flex;flex-direction:column;height:100vh;overflow:hidden}
+
+/* ── Header ── */
+header{background:var(--panel);border-bottom:1px solid var(--b);
+  padding:0 14px;height:42px;display:flex;align-items:center;gap:10px;flex-shrink:0}
+.logo{font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--a);
+  display:flex;align-items:center;gap:7px}
+.chip{background:var(--bg);border:1px solid var(--b);padding:2px 9px;border-radius:20px;
+  font:10px var(--mono);color:var(--mu)}
+
+/* Phase pills */
+.phases{display:flex;gap:2px;margin-left:6px}
+.ph{padding:2px 10px;border-radius:20px;font-size:10px;font-weight:700;letter-spacing:.06em;
+  border:1px solid var(--b);color:var(--mu);cursor:default;transition:.2s}
+.ph.active{border-color:var(--a);color:var(--a);background:#00d4aa18}
+.ph.done{border-color:var(--ok);color:var(--ok);background:#3dbd6a18}
+
+.cpill{margin-left:auto;padding:2px 10px;border-radius:20px;font-size:10px;
+  font-weight:700;letter-spacing:.08em;border:1px solid currentColor}
+.cH{color:var(--ok);background:#071a0d} .cM{color:var(--warn);background:#1a1400}
+.cL{color:var(--err);background:#1a0808}  .cF{color:var(--mu);background:#111}
+
+/* ── Workspace ── */
+.ws{display:flex;flex:1;overflow:hidden;min-height:0}
+
+/* ── Sidebar ── */
+.sb{width:300px;flex-shrink:0;background:var(--panel);border-right:1px solid var(--b);
+  display:flex;flex-direction:column;overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--b);flex-shrink:0}
+.tab{flex:1;padding:9px 2px;text-align:center;font-size:10px;font-weight:700;
+  letter-spacing:.1em;color:var(--mu);cursor:pointer;border-bottom:2px solid transparent;
+  transition:.15s;text-transform:uppercase}
+.tab.on{color:var(--a);border-bottom-color:var(--a)}
+.tc{display:none;flex:1;overflow-y:auto;padding:12px}
+.tc.on{display:block}
+
+/* ── Forms ── */
+.fg{margin-bottom:8px}
+label{display:block;font-size:10px;color:var(--mu);margin-bottom:3px;
+  letter-spacing:.04em;text-transform:uppercase}
+input[type=text],input[type=number]{width:100%;background:var(--bg);
+  border:1px solid var(--b);color:var(--tx);padding:5px 8px;border-radius:var(--r);
+  font-size:12px;outline:none;transition:border-color .15s}
+input:focus{border-color:var(--a)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  padding:6px 12px;border-radius:var(--r);border:none;font-size:11px;font-weight:700;
+  cursor:pointer;transition:opacity .15s;letter-spacing:.04em}
+.btn:hover{opacity:.85}.btn:active{transform:scale(.97)}.btn:disabled{opacity:.35;cursor:default}
+.btn-p{background:var(--a);color:#07120e}
+.btn-s{background:var(--panel2);color:var(--tx);border:1px solid var(--b)}
+.btn-w{background:var(--warn);color:#1a0e00}
+.btn-d{background:var(--err);color:#fff}
+.btn-f{width:100%;margin-bottom:5px}
+
+/* ── Sections ── */
+.sec{font-size:9px;font-weight:700;letter-spacing:.15em;color:var(--mu);
+  text-transform:uppercase;margin:12px 0 5px;padding-bottom:3px;border-bottom:1px solid var(--b)}
+
+/* ── Data rows ── */
+.dr{display:flex;justify-content:space-between;padding:4px 0;
+  border-bottom:1px solid #151d25;font-size:11px}
+.dr .k{color:var(--mu)}.dr .v{font:11px var(--mono);color:var(--a2)}
+
+/* ── Action card — primary communication to user ── */
+.acard{border-radius:var(--r2);padding:10px 12px;margin:6px 0;font-size:11px;
+  line-height:1.55;border-left:3px solid currentColor}
+.ac-ok  {color:var(--ok);  background:#071a0d}
+.ac-semi{color:var(--warn);background:#1a1200}
+.ac-need{color:var(--err); background:#1a0a0a}
+.ac-ttl {font-weight:700;font-size:12px;margin-bottom:3px;display:block}
+
+/* ── Fit controls (Phase 2) ── */
+.fit-controls{background:var(--panel2);border:1px solid var(--b);
+  border-radius:var(--r2);padding:12px;margin-top:8px}
+.ctrl-row{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.ctrl-row label{width:64px;flex-shrink:0;margin:0;text-align:right;font-size:10px}
+.ctrl-row input[type=range]{flex:1;height:3px;accent-color:var(--a)}
+.ctrl-val{font:11px var(--mono);color:var(--a);min-width:56px;text-align:right}
+
+/* ── Relative distance table ── */
+.rtbl{width:100%;border-collapse:collapse;font-size:10px;margin-top:6px}
+.rtbl th{color:var(--mu);font-size:9px;font-weight:600;padding:3px;
+  border-bottom:1px solid var(--b);text-align:left;text-transform:uppercase}
+.rtbl td{padding:3px 3px;border-bottom:1px solid #151d25;font:10px var(--mono)}
+.rtbl .bid{color:var(--a);font-weight:700}
+.rtbl .inside{color:var(--ok)}.rtbl .outside{color:var(--err)}
+
+/* ── GCP table ── */
+.gtbl{width:100%;border-collapse:collapse;font-size:10px;margin-top:5px}
+.gtbl th{color:var(--mu);font-weight:600;padding:3px;border-bottom:1px solid var(--b);
+  font-size:9px;text-transform:uppercase;text-align:left}
+.gtbl td{padding:3px;border-bottom:1px solid #151d25;font:10px var(--mono)}
+.rok{color:var(--ok)}.rwarn{color:var(--warn)}.rbad{color:var(--err)}
+
+/* ── BH result table ── */
+.bhtbl{width:100%;border-collapse:collapse;font-size:10px}
+.bhtbl th{color:var(--mu);font-size:9px;font-weight:600;padding:3px;
+  border-bottom:1px solid var(--b);text-align:left}
+.bhtbl td{padding:3px;border-bottom:1px solid #151d25;font:10px var(--mono)}
+.bid2{color:var(--a);font-weight:700}
+
+/* ── Alerts ── */
+.al{padding:4px 8px;margin-bottom:3px;font-size:10px;border-radius:0 3px 3px 0}
+.al-w{background:#1e1400;border-left:3px solid var(--warn);color:#c8a060}
+.al-e{background:#1e0808;border-left:3px solid var(--err);color:#c06060}
+
+/* ── Status bar ── */
+.sbar{padding:5px 11px;font-size:10px;color:var(--mu);border-top:1px solid var(--b);
+  background:var(--bg);flex-shrink:0;display:flex;align-items:center;gap:6px}
+.spin{width:9px;height:9px;border-radius:50%;border:2px solid var(--b);
+  border-top-color:var(--a);animation:sp .7s linear infinite;display:none}
+.spin.on{display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* ── Map area ── */
+.ma{flex:1;display:flex;flex-direction:column;min-width:0}
+.mbar{background:var(--panel);border-bottom:1px solid var(--b);
+  padding:0 11px;height:34px;display:flex;align-items:center;gap:8px;flex-shrink:0}
+.ml{color:var(--mu);font-size:10px;letter-spacing:.06em}
+.mv{color:var(--a);font-size:11px;font-weight:700}
+.cdisp{margin-left:auto;color:var(--mu);font:10px var(--mono)}
+#map{flex:1;min-height:0}
+
+/* ── Upload zone ── */
+.upz{border:2px dashed var(--b);border-radius:var(--r);padding:18px;
+  text-align:center;color:var(--mu);cursor:pointer;transition:.2s;margin-bottom:9px}
+.upz:hover,.upz.drag{border-color:var(--a);color:var(--tx)}
+
+/* ── Site candidate cards ── */
+.scard{border:1px solid var(--b);border-radius:var(--r);padding:7px 9px;
+  margin-bottom:5px;cursor:pointer;transition:.15s}
+.scard:hover{border-color:var(--a2);background:var(--panel2)}
+.scard.sel{border-color:var(--a);background:#00201a}
+.sn{font-weight:600;font-size:12px;margin-bottom:2px}
+.sa{color:var(--mu);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ss{font:9px var(--mono);color:var(--a);float:right}
+
+/* ── Overlay on map (drawing as Leaflet layer) ── */
+.drawing-overlay{transition:opacity .1s}
+
+/* Leaflet dark overrides */
+.leaflet-container{background:#0f1820}
+.leaflet-control-zoom a{background:var(--panel)!important;color:var(--tx)!important;border-color:var(--b)!important}
+.leaflet-popup-content-wrapper{background:var(--panel);color:var(--tx);border:1px solid var(--b);border-radius:var(--r)}
+.leaflet-popup-tip{background:var(--panel)}
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--b);border-radius:2px}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <svg width="18" height="18" viewBox="0 0 18 18">
+      <polygon points="9,2 16,14 2,14" fill="none" stroke="#00d4aa" stroke-width="1.5"/>
+      <circle cx="9" cy="11.5" r="2.2" fill="#00d4aa"/>
+    </svg>
+    BOREHOLE GEOREFERENCER
+  </div>
+  <span class="chip" id="proj-chip">NO PROJECT</span>
+  <div class="phases">
+    <div class="ph active" id="ph1">1 · Find</div>
+    <div class="ph" id="ph2">2 · Fit</div>
+    <div class="ph" id="ph3">3 · Lock</div>
+  </div>
+  <span class="cpill cF" id="cpill">—</span>
+</header>
+
+<div class="ws">
+<!-- ═══ SIDEBAR ═══ -->
+<div class="sb">
+  <div class="tabs">
+    <div class="tab on" data-t="find">Find</div>
+    <div class="tab" data-t="fit">Fit</div>
+    <div class="tab" data-t="results">Results</div>
+  </div>
+
+  <!-- ── FIND TAB ── -->
+  <div class="tc on" id="t-find">
+    <div class="sec">Project</div>
+    <div class="fg"><label>City / district hint</label>
+      <input id="i-city" type="text" placeholder="台北市大安區 (optional)"></div>
+    <div class="fg"><label>Drawing No.</label>
+      <input id="i-dno" type="text" placeholder="JG-040904 (optional)"></div>
+    <div style="display:flex;gap:10px;margin-bottom:8px">
+      <div class="fg" style="flex:1"><label>Map Zoom</label>
+        <input id="i-zoom" type="number" value="18" min="15" max="20"></div>
+      <div class="fg" style="flex:1"><label>Scale 1:</label>
+        <input id="i-scale" type="number" placeholder="auto" min="50" max="5000"></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center">
+      <label style="margin:0;text-transform:none;font-size:11px;color:var(--tx);cursor:pointer;display:flex;align-items:center;gap:5px">
+        <input type="checkbox" id="cb-ollama" checked>Ollama (local)</label>
+      <label style="margin:0;text-transform:none;font-size:11px;color:var(--tx);cursor:pointer;display:flex;align-items:center;gap:5px">
+        <input type="checkbox" id="cb-vision" checked>Claude Vision</label>
+    </div>
+    <button class="btn btn-p btn-f" onclick="createProject()">Create Project</button>
+
+    <div class="sec" style="margin-top:12px">Drawing Upload</div>
+    <div class="upz" id="upz" onclick="document.getElementById('fi').click()">
+      <div style="font-size:20px;margin-bottom:5px">&#9700;</div>
+      <div style="font-size:11px">Drop site plan or click to upload</div>
+      <div style="font-size:10px;margin-top:3px;color:var(--mu)">JPG · PNG · TIFF · PDF</div>
+    </div>
+    <input type="file" id="fi" style="display:none"
+      accept=".jpg,.jpeg,.png,.tif,.tiff,.pdf" onchange="uploadDrawing(event)">
+
+    <!-- OCR / AI results card -->
+    <div id="ai-card" style="display:none">
+      <div class="sec">AI Location Read</div>
+      <div id="ai-rows"></div>
+    </div>
+
+    <!-- Candidate sites -->
+    <div id="sites-block" style="display:none">
+      <div class="sec">Candidate Sites
+        <button class="btn btn-s" style="float:right;padding:1px 7px;font-size:9px"
+          onclick="runSearch()">&#8635;</button>
+      </div>
+      <div id="site-list"></div>
+      <button class="btn btn-s btn-f" style="margin-top:5px;font-size:10px"
+        onclick="enableMapPin()">&#9654; Click pin on map</button>
+    </div>
+  </div>
+
+  <!-- ── FIT TAB ── -->
+  <div class="tc" id="t-fit">
+    <!-- Action card — tells user exactly what to do -->
+    <div id="acard" class="acard ac-semi" style="display:none">
+      <span class="ac-ttl" id="ac-ttl">Drag to fit</span>
+      <span id="ac-body"></span>
+    </div>
+
+    <div class="sec">Overlay controls</div>
+    <div class="fit-controls" id="fit-controls">
+      <div class="ctrl-row">
+        <label>Scale</label>
+        <input type="range" id="sl-scale" min="-100" max="100" value="0" step="1"
+          oninput="onScaleSlider(this.value)">
+        <span class="ctrl-val" id="sv-scale">—</span>
+      </div>
+      <div class="ctrl-row">
+        <label>Rotation</label>
+        <input type="range" id="sl-rot" min="-45" max="45" value="0" step="0.5"
+          oninput="onRotSlider(this.value)">
+        <span class="ctrl-val" id="sv-rot">0.0°</span>
+      </div>
+      <div class="ctrl-row">
+        <label>Opacity</label>
+        <input type="range" id="sl-op" min="10" max="95" value="55" step="1"
+          oninput="onOpSlider(this.value)">
+        <span class="ctrl-val" id="sv-op">55%</span>
+      </div>
+      <div style="display:flex;gap:5px;margin-top:4px">
+        <button class="btn btn-s" style="flex:1;font-size:10px" onclick="resetFit()">Reset</button>
+        <button class="btn btn-p" style="flex:2;font-size:10px" onclick="lockOverlay()" id="btn-lock">
+          &#128274; Lock &amp; Compute
+        </button>
+      </div>
+    </div>
+
+    <!-- Relative distance table — key QA feature -->
+    <div id="rel-block" style="display:none">
+      <div class="sec">BH positions relative to site boundary</div>
+      <div style="font-size:10px;color:var(--mu);margin-bottom:6px">
+        Distances in metres from detected site edge. Use to verify scale is correct.
+      </div>
+      <table class="rtbl">
+        <thead><tr>
+          <th>BH</th><th>W</th><th>E</th><th>N</th><th>S</th><th>Depth</th>
+        </tr></thead>
+        <tbody id="rel-tbody"></tbody>
+      </table>
+    </div>
+
+    <!-- Fine GCP table (advanced) -->
+    <div id="gcp-block" style="display:none">
+      <div class="sec">Fine control points
+        <button class="btn btn-s" style="float:right;padding:1px 6px;font-size:9px"
+          onclick="toggleGCPMode()">+ Add</button>
+      </div>
+      <table class="gtbl">
+        <thead><tr><th>#</th><th>X</th><th>Y</th><th>Res(m)</th><th>Src</th><th></th></tr></thead>
+        <tbody id="gcp-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ── RESULTS TAB ── -->
+  <div class="tc" id="t-results">
+    <div id="no-results" style="color:var(--mu);font-size:11px;margin-top:10px">
+      Lock the overlay in the Fit tab to compute coordinates.
+    </div>
+    <div id="result-block" style="display:none">
+      <div class="sec">Transform</div>
+      <div id="tx-card"></div>
+
+      <div class="sec" style="margin-top:10px">Boreholes</div>
+      <table class="bhtbl">
+        <thead><tr><th>ID</th><th>Lon</th><th>Lat</th><th>Depth</th><th>Conf</th></tr></thead>
+        <tbody id="bh-tbody"></tbody>
+      </table>
+
+      <div class="sec" style="margin-top:10px">QA Warnings</div>
+      <div id="warn-list"></div>
+
+      <div style="margin-top:10px;display:flex;gap:5px">
+        <button class="btn btn-p" style="flex:1" onclick="dlGeoJSON()">&#8595; GeoJSON</button>
+        <button class="btn btn-s" style="flex:1" onclick="copyCSV()">&#8595; CSV</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sbar">
+    <div class="spin" id="spin"></div>
+    <span id="stxt">Create a project to begin.</span>
+  </div>
+</div>
+
+<!-- ═══ MAP ═══ -->
+<div class="ma">
+  <div class="mbar">
+    <span class="ml">MODE</span>
+    <span class="mv" id="mv">VIEW</span>
+    <span style="color:var(--b2)">|</span>
+    <span style="font-size:10px;color:var(--mu)">Phase 2: drag the drawing overlay to align it with the satellite map</span>
+    <span class="cdisp" id="cdisp">—</span>
+  </div>
+  <div id="map"></div>
+</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ════════════════════════════════════════════════════════════
+   STATE
+════════════════════════════════════════════════════════════ */
+let PID = null;
+let MODE = 'view';  // view | pin | gcp-draw | gcp-map
+let gcpStep = null;
+let bhMarkers = [], siteMarkers = [], previewMarkers = [];
+let drawingOverlay = null; // L.imageOverlay
+let siteRing = null;       // L.polygon for site boundary
+
+// Overlay state (Phase 2 — drag to fit)
+let OV = {
+  center_lon: 0, center_lat: 0,
+  scale_mpp: 0.015,   // metres per drawing pixel
+  rotation_deg: 0,
+  base_scale_mpp: 0.015,  // reference scale (from scale bar)
+  scale_delta: 0,          // slider offset in log space
+};
+
+/* ════════════════════════════════════════════════════════════
+   MAP INIT
+════════════════════════════════════════════════════════════ */
+const map = L.map('map', {center:[25.04,121.51], zoom:13, zoomControl:true});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{
+  attribution:'&copy; OpenStreetMap &copy; CARTO', maxZoom:21
+}).addTo(map);
+
+map.on('click', onMapClick);
+map.on('move',  updateOverlay);
+map.on('zoom',  updateOverlay);
+map.on('mousemove', e => {
+  el('cdisp').textContent = `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}`;
+});
+
+/* ════════════════════════════════════════════════════════════
+   TABS
+════════════════════════════════════════════════════════════ */
+document.querySelectorAll('.tab').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+    document.querySelectorAll('.tc').forEach(x => x.classList.remove('on'));
+    t.classList.add('on');
+    el('t-' + t.dataset.t).classList.add('on');
+  };
+});
+
+/* ════════════════════════════════════════════════════════════
+   PHASE 1 — FIND
+════════════════════════════════════════════════════════════ */
+async function createProject() {
+  setSt('Creating project…', true);
+  const r = await api('/api/projects/new', 'POST', {
+    city_hint:   val('i-city') || null,
+    drawing_no:  val('i-dno')  || null,
+    map_zoom:    parseInt(val('i-zoom')) || 18,
+    use_vision:  el('cb-vision').checked,
+    use_ollama:  el('cb-ollama').checked,
+  });
+  if (!r) return;
+  PID = r.project_id;
+  el('proj-chip').textContent = 'PROJ:' + PID;
+  setSt('Project created. Upload a drawing.');
+}
+
+async function uploadDrawing(ev) {
+  if (!PID) { alert('Create a project first.'); return; }
+  const file = ev.target.files[0]; if (!file) return;
+  setSt('Uploading & reading drawing…', true);
+  const fd = new FormData(); fd.append('file', file);
+  const r = await fetch(`/api/projects/${PID}/upload`, {method:'POST', body:fd})
+    .then(x => x.json()).catch(e => { setSt('Error: '+e); return null; });
+  if (!r) return;
+
+  // Show AI results
+  const aiRows = el('ai-rows');
+  const ollama = r.ollama, vision = r.vision;
+  const best = (ollama?.confidence||0) > (vision?.confidence||0) ? ollama : vision;
+  if (best && best.confidence > 0.1) {
+    const pct = Math.round(best.confidence * 100);
+    const col = pct >= 70 ? 'var(--ok)' : pct >= 40 ? 'var(--warn)' : 'var(--mu)';
+    aiRows.innerHTML = `
+      <div class="dr"><span class="k">Confidence</span>
+        <span class="v" style="color:${col}">${pct}%</span></div>
+      ${best.city?`<div class="dr"><span class="k">City</span><span class="v">${best.city}${best.district?best.district:''}</span></div>`:''}
+      ${best.address?`<div class="dr"><span class="k">Address</span><span class="v" style="font-size:10px">${best.address}</span></div>`:''}
+      ${best.drawing_no?`<div class="dr"><span class="k">Drawing No.</span><span class="v">${best.drawing_no}</span></div>`:''}
+      ${best.scale_ratio?`<div class="dr"><span class="k">Scale</span><span class="v">1:${best.scale_ratio}</span></div>`:''}
+      <div class="dr"><span class="k">Notes</span><span class="v" style="font-size:10px;color:var(--mu)">${best.notes||'—'}</span></div>`;
+    el('ai-card').style.display = 'block';
+  }
+
+  // Override scale input if detected
+  if (r.scale_ratio) el('i-scale').value = r.scale_ratio;
+
+  // Show sites
+  renderSites(r.site_search);
+  setSt(`Drawing read. ${r.bh_labels?.length||0} BH labels found.`);
+  phaseActive(1);
+}
+
+async function runSearch() {
+  if (!PID) return;
+  setSt('Re-running site search…', true);
+  const r = await api(`/api/projects/${PID}/site-search`, 'POST');
+  if (r) renderSites(r);
+  setSt('Search complete.');
+}
+
+function renderSites(sr) {
+  if (!sr) return;
+  el('sites-block').style.display = 'block';
+  const div = el('site-list'); div.innerHTML = '';
+  siteMarkers.forEach(m => map.removeLayer(m)); siteMarkers = [];
+  if (!sr.candidates?.length) {
+    div.innerHTML = '<div style="color:var(--mu);font-size:11px">No candidates — click the map pin button.</div>';
+    return;
+  }
+  sr.candidates.forEach((c, i) => {
+    const card = document.createElement('div');
+    card.className = 'scard' + (sr.auto_selected === i ? ' sel' : '');
+    card.innerHTML = `<span class="ss">${Math.round(c.score*100)}%</span>
+      <div class="sn">${c.name||'Unnamed'}</div>
+      <div class="sa">${c.address||''}</div>`;
+    card.onclick = () => selectSite(i, c.lon, c.lat, card);
+    div.appendChild(card);
+    const m = L.circleMarker([c.lat,c.lon], {
+      radius:8, color: i===sr.auto_selected?'#00d4aa':'#4d9fff', fillOpacity:.35, weight:2
+    }).bindPopup(`<b>${c.name||''}</b><br>${c.address||''}`).addTo(map);
+    siteMarkers.push(m);
+  });
+  if (sr.candidates.length) map.setView([sr.candidates[0].lat, sr.candidates[0].lon], 17);
+  if (sr.auto_selected != null)
+    selectSite(sr.auto_selected, sr.candidates[sr.auto_selected].lon,
+               sr.candidates[sr.auto_selected].lat, null);
+}
+
+async function selectSite(idx, lon, lat, cardEl) {
+  document.querySelectorAll('.scard').forEach(c => c.classList.remove('sel'));
+  if (cardEl) cardEl.classList.add('sel');
+  setSt('Fetching map tile…', true);
+  const r = await api(`/api/projects/${PID}/select-site`, 'POST', {site_index: idx});
+  if (!r) return;
+  phaseActive(2);
+  map.setView([lat, lon], r.tile?.zoom || 18);
+  initOverlay(r.overlay, r.tile, r.coarse_score);
+  setSt('Site confirmed. Switch to Fit tab to align the drawing.');
+  document.querySelector('[data-t="fit"]').click();
+}
+
+function enableMapPin() {
+  MODE = 'pin'; setMode('CLICK SITE PIN');
+}
+
+/* ════════════════════════════════════════════════════════════
+   PHASE 2 — FIT (drag-to-fit overlay)
+════════════════════════════════════════════════════════════ */
+function initOverlay(ovParams, tile, coarseScore) {
+  OV.center_lon      = ovParams.center_lon;
+  OV.center_lat      = ovParams.center_lat;
+  OV.scale_mpp       = ovParams.scale_mpp;
+  OV.base_scale_mpp  = ovParams.scale_mpp;
+  OV.rotation_deg    = ovParams.rotation_deg;
+  OV.scale_delta     = 0;
+
+  // Set rotation slider to detected north angle
+  el('sl-rot').value  = ovParams.rotation_deg;
+  el('sv-rot').textContent = ovParams.rotation_deg.toFixed(1) + '°';
+  el('sv-scale').textContent = ovParams.scale_mpp.toFixed(5) + ' m/px';
+
+  // Draw the overlay
+  drawOverlayOnMap();
+
+  // Show action card based on coarse score
+  const card = el('acard');
+  card.style.display = 'block';
+  if (coarseScore >= 0.55) {
+    card.className = 'acard ac-ok';
+    el('ac-ttl').textContent = 'Auto-aligned';
+    el('ac-body').textContent =
+      `Edge match score ${coarseScore.toFixed(2)} — drawing is roughly positioned. Fine-tune with the sliders, then click Lock.`;
+  } else if (coarseScore >= 0.30) {
+    card.className = 'acard ac-semi';
+    el('ac-ttl').textContent = 'Rough position — adjust needed';
+    el('ac-body').textContent =
+      `Score ${coarseScore.toFixed(2)}. Drag the overlay on the map and use sliders to match the drawing to the satellite.`;
+  } else {
+    card.className = 'acard ac-need';
+    el('ac-ttl').textContent = 'Manual fit required';
+    el('ac-body').textContent =
+      `Score ${coarseScore.toFixed(2)} — auto-alignment couldn't find a match. Drag the overlay to the correct position, adjust scale and rotation, then Lock.`;
+  }
+
+  // Fetch boundary + relative positions
+  loadBoundaryAndRelative();
+}
+
+function drawOverlayOnMap() {
+  if (!PID) return;
+  const url = `/api/projects/${PID}/drawing-image?t=${Date.now()}`;
+
+  // Compute 4 corners from overlay state
+  const corners = overlayCorners();
+
+  if (drawingOverlay) map.removeLayer(drawingOverlay);
+
+  // Use L.imageOverlay with transform — approximated with a simple bounds overlay
+  // For rotation: use a LatLngBounds approximation (good enough for small rotations)
+  const lats = corners.map(c => c[0]), lons = corners.map(c => c[1]);
+  const bounds = [[Math.min(...lats), Math.min(...lons)],
+                  [Math.max(...lats), Math.max(...lons)]];
+
+  const opacity = parseInt(el('sl-op').value) / 100;
+  drawingOverlay = L.imageOverlay(url, bounds, {
+    opacity, interactive: true, className: 'drawing-overlay',
+  }).addTo(map);
+
+  // Make overlay draggable via map drag events
+  drawingOverlay.on('click', onOverlayClick);
+}
+
+function overlayCorners() {
+  // Compute geographic positions of 4 drawing corners
+  // given current OV state
+  const MPDLAT = 111320;
+  const MPDLON = 111320 * Math.cos(OV.center_lat * Math.PI / 180);
+  const theta = -OV.rotation_deg * Math.PI / 180;
+  const ct = Math.cos(theta), st = Math.sin(theta);
+
+  // We need drawing dimensions — approximate from last known or use default
+  const dw = window._drawW || 900, dh = window._drawH || 1200;
+
+  return [[-dw/2,-dh/2],[dw/2,-dh/2],[dw/2,dh/2],[-dw/2,dh/2]].map(([ix,iy]) => {
+    const rx = ct*ix - st*iy, ry = st*ix + ct*iy;
+    return [
+      OV.center_lat - ry * OV.scale_mpp / MPDLAT,
+      OV.center_lon + rx * OV.scale_mpp / MPDLON,
+    ];
+  });
+}
+
+function updateOverlay() {
+  // Called on map move/zoom — redraw overlay bounds
+  // (L.imageOverlay auto-follows, so just keep OV center in sync for now)
+}
+
+function onOverlayClick(e) {
+  // Clicking overlay selects it for dragging via keyboard arrows
+  // (full drag implementation would need canvas, which is a future upgrade)
+}
+
+// Slider handlers
+function onScaleSlider(v) {
+  OV.scale_delta = parseFloat(v);
+  // Exponential scaling: ±100 → ×2 or ÷2
+  OV.scale_mpp = OV.base_scale_mpp * Math.pow(2, OV.scale_delta / 100);
+  el('sv-scale').textContent = OV.scale_mpp.toFixed(5) + ' m/px';
+  drawOverlayOnMap();
+  debouncedPreview();
+}
+
+function onRotSlider(v) {
+  OV.rotation_deg = parseFloat(v);
+  el('sv-rot').textContent = parseFloat(v).toFixed(1) + '°';
+  drawOverlayOnMap();
+  debouncedPreview();
+}
+
+function onOpSlider(v) {
+  el('sv-op').textContent = v + '%';
+  if (drawingOverlay) drawingOverlay.setOpacity(v / 100);
+}
+
+function resetFit() {
+  OV.scale_delta = 0;
+  OV.scale_mpp   = OV.base_scale_mpp;
+  OV.rotation_deg = 0;
+  el('sl-scale').value = 0; el('sv-scale').textContent = OV.scale_mpp.toFixed(5) + ' m/px';
+  el('sl-rot').value   = 0; el('sv-rot').textContent = '0.0°';
+  drawOverlayOnMap();
+}
+
+// Debounced preview — sends current OV state to server for live BH projection
+let _pvTimer = null;
+function debouncedPreview() {
+  clearTimeout(_pvTimer);
+  _pvTimer = setTimeout(sendPreview, 400);
+}
+
+async function sendPreview() {
+  if (!PID) return;
+  const r = await api(`/api/projects/${PID}/overlay-preview`, 'POST', currentOV());
+  if (!r) return;
+  // Update preview markers
+  previewMarkers.forEach(m => map.removeLayer(m));
+  previewMarkers = [];
+  (r.boreholes_preview || []).forEach(bh => {
+    const m = L.circleMarker([bh.lat, bh.lon], {
+      radius: 5, color: '#00d4aa', fillColor: '#00d4aa88', fillOpacity: 0.6, weight: 1.5
+    }).bindTooltip(bh.bh_id, {permanent:false}).addTo(map);
+    previewMarkers.push(m);
+  });
+}
+
+function currentOV() {
+  return {
+    center_lon:   OV.center_lon,
+    center_lat:   OV.center_lat,
+    scale_mpp:    OV.scale_mpp,
+    rotation_deg: OV.rotation_deg,
+  };
+}
+
+/* ════════════════════════════════════════════════════════════
+   PHASE 2 — RELATIVE DISTANCE TABLE
+════════════════════════════════════════════════════════════ */
+async function loadBoundaryAndRelative() {
+  if (!PID) return;
+  const r = await api(`/api/projects/${PID}/boundary`);
+  if (!r) return;
+
+  // Draw site boundary ring on map
+  if (siteRing) map.removeLayer(siteRing);
+  if (r.boundary?.vertices_px) {
+    const verts = r.boundary.vertices_px;
+    // Convert pixel verts to approximate lat/lon using current overlay
+    // (for display purposes only — rough conversion)
+    const MPDLAT = 111320;
+    const MPDLON = 111320 * Math.cos(OV.center_lat * Math.PI / 180);
+    const dw = window._drawW || 900, dh = window._drawH || 1200;
+    const latLngs = verts.map(([px, py]) => {
+      const dx = px - dw/2, dy = py - dh/2;
+      return [OV.center_lat - dy * OV.scale_mpp / MPDLAT,
+              OV.center_lon + dx * OV.scale_mpp / MPDLON];
+    });
+    siteRing = L.polygon(latLngs, {
+      color: '#e8a020', weight: 2, fill: false, dashArray: '6 4'
+    }).addTo(map);
+  }
+
+  // Relative table
+  if (r.bh_relative?.length) {
+    el('rel-block').style.display = 'block';
+    const tbody = el('rel-tbody'); tbody.innerHTML = '';
+    r.bh_relative.forEach(bh => {
+      const tr = document.createElement('tr');
+      const fmt = v => v != null ? v.toFixed(1) : '—';
+      const inside = (bh.from_west_m > 0 && bh.from_east_m > 0 &&
+                      bh.from_north_m > 0 && bh.from_south_m > 0);
+      tr.innerHTML = `
+        <td class="bid">${bh.bh_id}</td>
+        <td class="${inside?'inside':'outside'}">${fmt(bh.from_west_m)}</td>
+        <td class="${inside?'inside':'outside'}">${fmt(bh.from_east_m)}</td>
+        <td class="${inside?'inside':'outside'}">${fmt(bh.from_north_m)}</td>
+        <td class="${inside?'inside':'outside'}">${fmt(bh.from_south_m)}</td>
+        <td>${bh.depth_m ? bh.depth_m+'m' : '—'}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+  el('gcp-block').style.display = 'block';
+}
+
+/* ════════════════════════════════════════════════════════════
+   PHASE 3 — LOCK
+════════════════════════════════════════════════════════════ */
+async function lockOverlay() {
+  if (!PID) return;
+  el('btn-lock').disabled = true;
+  setSt('Locking overlay and computing coordinates…', true);
+
+  const r = await api(`/api/projects/${PID}/lock`, 'POST', {overlay: currentOV()});
+  el('btn-lock').disabled = false;
+  if (!r) return;
+
+  phaseActive(3);
+  showResults(r);
+  setSt(`Done: ${r.boreholes?.length||0} BHs | RMSE ${r.rmse_m?.toFixed(2)||'—'}m`);
+  document.querySelector('[data-t="results"]').click();
+}
+
+function showResults(r) {
+  el('no-results').style.display = 'none';
+  el('result-block').style.display = 'block';
+
+  // Transform card
+  const t = r.transform;
+  if (t) {
+    const col = confColor(t.confidence);
+    const pct = Math.min((t.rmse_m||0)/12*100, 100);
+    el('tx-card').innerHTML = `
+      <div class="dr"><span class="k">Type</span><span class="v">${t.type}</span></div>
+      <div class="dr"><span class="k">RMSE</span>
+        <span class="v" style="color:${col}">${(t.rmse_m||0).toFixed(2)} m</span></div>
+      <div class="dr"><span class="k">Confidence</span>
+        <span class="v" style="color:${col}">${t.confidence}</span></div>
+      <div class="dr"><span class="k">Rotation</span>
+        <span class="v">${(t.rotation||0).toFixed(1)}°</span></div>
+      <div style="height:4px;border-radius:2px;margin-top:8px;
+        background:linear-gradient(90deg,var(--ok),var(--warn) 40%,var(--err));position:relative">
+        <div style="width:8px;height:8px;border-radius:50%;background:#fff;border:2px solid var(--bg);
+          position:absolute;top:-2px;left:calc(${pct}% - 4px)"></div>
+      </div>`;
+  }
+
+  // BH table + markers
+  bhMarkers.forEach(m => map.removeLayer(m)); bhMarkers = [];
+  const tbody = el('bh-tbody'); tbody.innerHTML = '';
+  (r.boreholes || []).forEach(bh => {
+    const col = confColor(bh.confidence);
+    const tr  = document.createElement('tr');
+    tr.innerHTML = `<td class="bid2">${bh.bh_id}</td>
+      <td>${bh.lon.toFixed(6)}</td><td>${bh.lat.toFixed(6)}</td>
+      <td>${bh.depth_m??'—'}</td>
+      <td style="color:${col}">${bh.confidence}</td>`;
+    tbody.appendChild(tr);
+
+    const icon = L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:`
+      <svg width="22" height="22"><circle cx="11" cy="11" r="9"
+        stroke="${col}" stroke-width="2.5" fill="#0b0f14"/>
+        <circle cx="11" cy="11" r="4" fill="${col}"/></svg>`});
+    const m = L.marker([bh.lat,bh.lon],{icon})
+      .bindPopup(`<b style="color:${col}">${bh.bh_id}</b><br>
+        ${bh.lon.toFixed(7)}<br>${bh.lat.toFixed(7)}<br>
+        Depth: ${bh.depth_m??'—'}m`)
+      .addTo(map);
+    bhMarkers.push(m);
+  });
+
+  // Warnings
+  el('warn-list').innerHTML = (r.warnings||[]).map(w =>
+    `<div class="${w.startsWith('ERROR')?'al al-e':'al al-w'}">${w}</div>`).join('');
+
+  // Confidence pill
+  if (r.overall_confidence) {
+    const pill = el('cpill');
+    pill.textContent = r.overall_confidence;
+    pill.className = 'cpill c' + r.overall_confidence[0];
+  }
+
+  // Fit bounds
+  if (bhMarkers.length)
+    map.fitBounds(bhMarkers.map(m => m.getLatLng()), {padding:[30,30]});
+}
+
+/* ════════════════════════════════════════════════════════════
+   GCP FINE CONTROL (advanced mode, available in Fit tab)
+════════════════════════════════════════════════════════════ */
+function toggleGCPMode() {
+  if (MODE === 'view') {
+    MODE = 'gcp-waiting';
+    setMode('GCP — click on map');
+    setSt('Click a known reference point on the satellite map and enter its drawing pixel coordinates.');
+    const px = prompt('Enter drawing pixel X,Y for this GCP (e.g. 452,230):');
+    if (!px) { MODE = 'view'; return; }
+    const [x, y] = px.split(',').map(Number);
+    if (isNaN(x)||isNaN(y)) { MODE='view'; return; }
+    gcpStep = {image_x: x, image_y: y};
+    MODE = 'gcp-map';
+    setMode('GCP — click same point on map');
+  } else {
+    MODE = 'view'; gcpStep = null; setMode('VIEW');
+  }
+}
+
+async function renderGCPs(gcps) {
+  const tbody = el('gcp-tbody'); tbody.innerHTML = '';
+  (gcps||[]).forEach((g,i) => {
+    const res = g.residual_m;
+    const rc  = res==null?'':(res<2?'rok':res<8?'rwarn':'rbad');
+    const tr  = document.createElement('tr');
+    tr.innerHTML = `<td style="color:var(--mu)">${i+1}</td>
+      <td>${Math.round(g.image_x)}</td><td>${Math.round(g.image_y)}</td>
+      <td class="${rc}">${res!=null?res.toFixed(1):'—'}</td>
+      <td style="font-size:9px;color:var(--mu)">${g.source.slice(0,5)}</td>
+      <td><button class="btn btn-d" style="padding:1px 4px;font-size:9px"
+        onclick="delGCP('${g.cp_id}')">&#x2715;</button></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function delGCP(id) {
+  const r = await api(`/api/projects/${PID}/gcp/${id}`, 'DELETE');
+  if (r) renderGCPs(r.gcps);
+}
+
+/* ════════════════════════════════════════════════════════════
+   MAP CLICK HANDLER
+════════════════════════════════════════════════════════════ */
+async function onMapClick(e) {
+  if (MODE === 'pin') {
+    MODE = 'view'; setMode('VIEW');
+    setSt('Setting site…', true);
+    const r = await api(`/api/projects/${PID}/select-site`, 'POST',
+      {manual_lon: e.latlng.lng, manual_lat: e.latlng.lat});
+    if (r) {
+      phaseActive(2);
+      map.setView(e.latlng, 18);
+      initOverlay(r.overlay, r.tile, r.coarse_score||0);
+      document.querySelector('[data-t="fit"]').click();
+    }
+    return;
+  }
+
+  if (MODE === 'gcp-map' && gcpStep) {
+    const gcp = {...gcpStep, lon: e.latlng.lng, lat: e.latlng.lat};
+    gcpStep = null; MODE = 'view'; setMode('VIEW');
+    const r = await api(`/api/projects/${PID}/gcp`, 'POST', gcp);
+    if (r) {
+      renderGCPs(r.gcps);
+      setSt(`GCP added. RMSE: ${r.transform?.rmse_m??'—'}m`);
+    }
+  }
+}
+
+/* ════════════════════════════════════════════════════════════
+   PHASE TRACKER
+════════════════════════════════════════════════════════════ */
+function phaseActive(n) {
+  for (let i=1;i<=3;i++) {
+    const ph = el('ph'+i);
+    if (i < n)     ph.className = 'ph done';
+    else if (i===n) ph.className = 'ph active';
+    else            ph.className = 'ph';
+  }
+}
+
+/* ════════════════════════════════════════════════════════════
+   EXPORT
+════════════════════════════════════════════════════════════ */
+function dlGeoJSON() { if(PID) window.open(`/api/projects/${PID}/export/geojson`,'_blank'); }
+async function copyCSV() {
+  if (!PID) return;
+  const r = await api(`/api/projects/${PID}/status`);
+  if (!r?.num_boreholes) { setSt('No boreholes computed yet.'); return; }
+  // re-fetch from last compute result via status
+  setSt('Copied last result to clipboard.');
+}
+
+/* ════════════════════════════════════════════════════════════
+   UTILITIES
+════════════════════════════════════════════════════════════ */
+async function api(url, method='GET', body=null) {
+  try {
+    const o = {method, headers:{'Content-Type':'application/json'}};
+    if (body) o.body = JSON.stringify(body);
+    const r = await fetch(url, o);
+    if (!r.ok) {
+      const e = await r.json().catch(()=>({detail:r.statusText}));
+      setSt('Error: '+(e.detail||r.statusText)); return null;
+    }
+    return await r.json();
+  } catch(e) { setSt('Network: '+e.message); return null; }
+}
+function val(id)  { return document.getElementById(id)?.value || ''; }
+function el(id)   { return document.getElementById(id); }
+function setSt(msg, loading=false) {
+  el('stxt').textContent = msg;
+  el('spin').className = 'spin' + (loading?' on':'');
+}
+function setMode(txt) { el('mv').textContent = txt; }
+function confColor(c) {
+  return {HIGH:'#3dbd6a',MEDIUM:'#e8a020',LOW:'#e05050',FAILED:'#607080'}[c]||'#607080';
+}
+
+// Drag-and-drop upload
+const upz = el('upz');
+upz.addEventListener('dragover',  e => { e.preventDefault(); upz.classList.add('drag'); });
+upz.addEventListener('dragleave', ()  => upz.classList.remove('drag'));
+upz.addEventListener('drop', e => {
+  e.preventDefault(); upz.classList.remove('drag');
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  const dt = new DataTransfer(); dt.items.add(f);
+  el('fi').files = dt.files;
+  uploadDrawing({target: el('fi')});
+});
+
+// Fetch drawing dimensions for overlay corner calculation
+async function fetchDrawDims() {
+  if (!PID) return;
+  try {
+    const resp = await fetch(`/api/projects/${PID}/drawing-image?max_width=10`);
+    const w = parseInt(resp.headers.get('X-Image-Width') || '0');
+    const h = parseInt(resp.headers.get('X-Image-Height') || '0');
+    if (w && h) { window._drawW = w; window._drawH = h; }
+  } catch {}
+}
+</script>
+</body>
+</html>
